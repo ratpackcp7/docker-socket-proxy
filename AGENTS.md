@@ -1,35 +1,40 @@
+<!-- agents-md: v1 -->
 # AGENTS.md — Docker Socket Proxy
 
-Secure Docker API proxy. Exposes a filtered Docker API on localhost:2375 instead of mounting the raw socket.
+Filtered Docker API proxy (`tecnativa/docker-socket-proxy`): exposes a permission-limited Docker API on localhost:2375 so clients never mount the raw socket.
 
-## What It Is
-A `tecnativa/docker-socket-proxy` container that proxies the Docker socket (`/var/run/docker.sock`) with granular permission filtering. Prevents any client from doing more than explicitly allowed.
+Done means: `curl -s http://127.0.0.1:2375/version` answers, and the Dashboard tab lists containers again.
+
+## Docs
+- Before permission changes, read `docker-compose.yml` (the env block is the full permission set — allowlist only, everything else denied by default).
+
+## Related Projects
+
+| Project | Path | Via | Contract (read first) | You may |
+|---------|------|-----|-----------------------|---------|
+| _(none)_ | — | — | — | — |
 
 ## Key Facts
-- **Port**: 127.0.0.1:2375 (localhost only)
-- **Compose**: `/home/chris/docker-socket-proxy/docker-compose.yml`
-- **Restart**: `cd /home/chris/docker-socket-proxy && docker compose restart`
-- **Health**: `curl -s http://127.0.0.1:2375/version`
+- **Run**: `docker compose up -d` in this repo; restart with `docker compose restart`; bound to `127.0.0.1:2375` only
+- **Socket**: `/var/run/docker.sock` mounted read-only (`:ro`)
+- **Dependents**: CP7 Dashboard container list (Dashboard tab), CP7 Bridge `docker_list`/`docker_logs`/`docker_restart` tools (`DOCKER_HOST=tcp://127.0.0.1:2375`), Bob's Docker inspection via gateway tools
+- **Blast radius**: if the proxy dies, running containers keep running; only listings, logs and restarts through it fail
 
-## What Depends on It
-- **CP7 Dashboard** (`app/api/status/route.ts`) — fetches container list via `http://127.0.0.1:2375/containers/json` for the Dashboard tab
-- **CP7 Bridge** scripts — `docker_list`, `docker_logs`, `docker_restart` tools use `DOCKER_HOST=tcp://127.0.0.1:2375`
-- **Bob** — Docker inspection via gateway tools
+## Key Files
+- `docker-compose.yml` — single-service compose; the env block is the permission set
 
-## What Breaks If It Dies
-- Dashboard tab shows no containers
-- Any `docker_list`/`docker_logs`/`docker_restart` calls fail
-- No impact on running containers — they keep running
+## Permissions
+- **Allowed**: `CONTAINERS`, `IMAGES`, `INFO`, `NETWORKS`, `SERVICES`, `TASKS`, `VERSION` (read) + `ALLOW_RESTARTS`, `ALLOW_STOP` (limited mutate)
+- **Denied**: `BUILD`, `COMMIT`, `CONFIGS`, `DISTRIBUTION`, `EXEC`, `GRPC`, `NODES`, `PLUGINS`, `POST`, `SECRETS`, `SWARM`, `SYSTEM`, `VOLUMES`
 
-## Permissions (allowed)
-`CONTAINERS`, `IMAGES`, `INFO`, `NETWORKS`, `SERVICES`, `TASKS`, `VERSION` (read) + `ALLOW_RESTARTS`, `ALLOW_STOP` (limited mutate)
+## Rules
+- Grant the narrowest permission that unblocks the caller; never enable broad `POST=1` (a targeted `ALLOW_*` covers restarts and stops).
+- Keep `EXEC` and `SYSTEM` denied: no shell into containers, no prune/df beyond basic version.
+- Keep the bind on localhost: no external access to the proxy port.
 
-## Permissions (denied)
-`BUILD`, `COMMIT`, `CONFIGS`, `DISTRIBUTION`, `EXEC`, `GRPC`, `NODES`, `PLUGINS`, `POST`, `SECRETS`, `SWARM`, `SYSTEM`, `VOLUMES`
+## Gotchas
+- No `docs/` in this repo: the compose env block is the documentation for permissions.
+- Restarting the proxy does not touch running containers.
 
-## Security
-- Socket mounted read-only (`:ro`)
-- Bound to `127.0.0.1` only (no external access)
-- No `POST` permission — prevents arbitrary API calls
-- No `EXEC` — prevents shell access to containers
-- No `SYSTEM` — prevents prune/df/info beyond basic version
+## Go live
+`cd /home/chris/docker-socket-proxy && docker compose up -d`; verify with `curl -s http://127.0.0.1:2375/version`.
